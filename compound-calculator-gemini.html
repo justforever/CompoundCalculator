@@ -1,0 +1,320 @@
+from weasyprint import HTML
+import base64
+
+# Define the HTML content for the calculator
+html_content = """
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>複利投資計算機 - 財富增長預測</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --secondary-color: #1e40af;
+            --bg-color: #f8fafc;
+            --card-bg: #ffffff;
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --accent-green: #10b981;
+            --accent-blue: #3b82f6;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            margin: 0;
+            padding: 20px;
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        h1 {
+            color: var(--secondary-color);
+            font-size: 2rem;
+            margin-bottom: 10px;
+        }
+
+        .calculator-grid {
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .calculator-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: var(--card-bg);
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+        }
+
+        .input-group {
+            margin-bottom: 15px;
+        }
+
+        label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--text-main);
+        }
+
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            font-size: 1rem;
+            box-sizing: border-box;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: var(--primary-color);
+            ring: 2px var(--primary-color);
+        }
+
+        .results {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .result-item {
+            text-align: center;
+            padding: 15px;
+            background: #f1f5f9;
+            border-radius: 8px;
+        }
+
+        .result-label {
+            font-size: 0.875rem;
+            color: var(--text-muted);
+            margin-bottom: 5px;
+        }
+
+        .result-value {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--primary-color);
+        }
+
+        .total-value {
+            color: var(--accent-green);
+        }
+
+        .chart-container {
+            position: relative;
+            height: 400px;
+            width: 100%;
+        }
+
+        .footer-note {
+            margin-top: 20px;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>複利增長計算機</h1>
+        <p>規劃你的長期投資目標，見證時間的威力</p>
+    </header>
+
+    <div class="calculator-grid">
+        <div class="card">
+            <div class="input-group">
+                <label for="initialAmount">起始資金 (NT$)</label>
+                <input type="number" id="initialAmount" value="100000" step="10000">
+            </div>
+            <div class="input-group">
+                <label for="annualRate">預期年化報酬率 (%)</label>
+                <input type="number" id="annualRate" value="8" step="0.1">
+            </div>
+            <div class="input-group">
+                <label for="monthlyAdd">每月再投入金額 (NT$)</label>
+                <input type="number" id="monthlyAdd" value="10000" step="1000">
+            </div>
+            <div class="input-group">
+                <label for="years">投資年數</label>
+                <input type="number" id="years" value="20" step="1">
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="results">
+                <div class="result-item">
+                    <div class="result-label">總投入本金</div>
+                    <div id="totalPrincipal" class="result-value">NT$ 0</div>
+                </div>
+                <div class="result-item">
+                    <div class="result-label">總複利收益</div>
+                    <div id="totalInterest" class="result-value">NT$ 0</div>
+                </div>
+                <div class="result-item">
+                    <div class="result-label">最終總資產</div>
+                    <div id="finalTotal" class="result-value total-value">NT$ 0</div>
+                </div>
+            </div>
+            <div class="chart-container">
+                <canvas id="growthChart"></canvas>
+            </div>
+        </div>
+    </div>
+    
+    <p class="footer-note">※ 本計算採用月複利邏輯：每月投入金額於月底結算。計算結果僅供參考，實際投資受波動影響。</p>
+</div>
+
+<script>
+    let growthChart;
+
+    function formatCurrency(value) {
+        return "NT$ " + Math.round(value).toLocaleString();
+    }
+
+    function updateCalculations() {
+        const P = parseFloat(document.getElementById('initialAmount').value) || 0;
+        const annualRate = parseFloat(document.getElementById('annualRate').value) || 0;
+        const PMT = parseFloat(document.getElementById('monthlyAdd').value) || 0;
+        const years = parseInt(document.getElementById('years').value) || 0;
+
+        const monthlyRate = annualRate / 100 / 12;
+        const totalMonths = years * 12;
+
+        let labels = [];
+        let principalData = [];
+        let interestData = [];
+        
+        let currentPrincipal = P;
+        let currentTotal = P;
+
+        // 計算每年數據用於圖表
+        for (let y = 0; y <= years; y++) {
+            const monthsPassed = y * 12;
+            
+            // 複利公式
+            // 總額 = 起始資金複利 + 定期定額年金終值
+            let total;
+            if (monthlyRate === 0) {
+                total = P + (PMT * monthsPassed);
+            } else {
+                const fvPrincipal = P * Math.pow(1 + monthlyRate, monthsPassed);
+                const fvAnnuity = PMT * (Math.pow(1 + monthlyRate, monthsPassed) - 1) / monthlyRate;
+                total = fvPrincipal + fvAnnuity;
+            }
+
+            const totalInjected = P + (PMT * monthsPassed);
+            const totalGain = total - totalInjected;
+
+            labels.push("第 " + y + " 年");
+            principalData.push(Math.round(totalInjected));
+            interestData.push(Math.round(totalGain));
+
+            if (y === years) {
+                document.getElementById('totalPrincipal').innerText = formatCurrency(totalInjected);
+                document.getElementById('totalInterest').innerText = formatCurrency(totalGain);
+                document.getElementById('finalTotal').innerText = formatCurrency(total);
+            }
+        }
+
+        updateChart(labels, principalData, interestData);
+    }
+
+    function updateChart(labels, principalData, interestData) {
+        const ctx = document.getElementById('growthChart').getContext('2d');
+        
+        if (growthChart) {
+            growthChart.destroy();
+        }
+
+        growthChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: '累積複利收益',
+                        data: interestData,
+                        backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                        borderColor: '#10b981',
+                        fill: true,
+                        tension: 0.4
+                    },
+                    {
+                        label: '累積投入本金',
+                        data: principalData,
+                        backgroundColor: 'rgba(59, 130, 246, 0.2)',
+                        borderColor: '#3b82f6',
+                        fill: true,
+                        tension: 0.4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { stacked: true },
+                    y: { 
+                        stacked: true,
+                        ticks: {
+                            callback: function(value) {
+                                return value.toLocaleString();
+                            }
+                        }
+                    }
+                },
+                plugins: {
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false,
+                        callbacks: {
+                            label: function(context) {
+                                return context.dataset.label + ': ' + formatCurrency(context.raw);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // 監聽所有輸入欄位
+    document.querySelectorAll('input').forEach(input => {
+        input.addEventListener('input', updateCalculations);
+    });
+
+    // 初始化執行
+    updateCalculations();
+</script>
+
+</body>
+</html>
+"""
+
+# Save the HTML file
+with open("compound_interest_calculator.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
