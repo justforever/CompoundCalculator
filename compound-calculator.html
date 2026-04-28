@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>複利計算機</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0d0f0e;
+    --surface: #161918;
+    --surface2: #1e2220;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.13);
+    --text: #e8ede9;
+    --muted: #7a8a7d;
+    --accent: #5de8a0;
+    --accent2: #3ab87a;
+    --accent-dim: rgba(93,232,160,0.08);
+    --warn: #f0c060;
+    --radius: 12px;
+    --radius-sm: 7px;
+  }
+
+  html { font-size: 16px; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Sans TC', sans-serif;
+    font-weight: 400;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Background grid texture */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Glow orb */
+  body::after {
+    content: '';
+    position: fixed;
+    top: -200px;
+    right: -100px;
+    width: 600px;
+    height: 600px;
+    background: radial-gradient(circle, rgba(93,232,160,0.06) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .page {
+    position: relative;
+    z-index: 1;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 60px 24px 80px;
+  }
+
+  /* Header */
+  .header {
+    margin-bottom: 52px;
+    opacity: 0;
+    animation: fadeUp 0.6s ease forwards;
+  }
+  .header-eyebrow {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .header h1 {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(36px, 6vw, 56px);
+    font-weight: 400;
+    line-height: 1.1;
+    color: var(--text);
+    letter-spacing: -0.02em;
+  }
+  .header h1 em {
+    font-style: italic;
+    color: var(--accent);
+  }
+  .header-sub {
+    margin-top: 14px;
+    font-size: 14px;
+    color: var(--muted);
+    line-height: 1.6;
+    max-width: 480px;
+  }
+
+  /* Input panel */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 32px;
+    margin-bottom: 24px;
+    opacity: 0;
+    animation: fadeUp 0.6s ease 0.1s forwards;
+  }
+
+  .panel-title {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 24px;
+  }
+
+  .inputs-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    margin-bottom: 28px;
+  }
+
+  .field { display: flex; flex-direction: column; gap: 8px; }
+
+  .field label {
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 400;
+    letter-spacing: 0.02em;
+  }
+
+  .input-wrap {
+    display: flex;
+    align-items: center;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    transition: border-color 0.2s;
+    overflow: hidden;
+  }
+  .input-wrap:focus-within {
+    border-color: var(--accent2);
+    box-shadow: 0 0 0 3px rgba(93,232,160,0.08);
+  }
+
+  .input-adorn {
+    padding: 0 12px;
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    color: var(--muted);
+    background: rgba(255,255,255,0.03);
+    border-right: 1px solid var(--border);
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    user-select: none;
+  }
+  .input-adorn.right {
+    border-right: none;
+    border-left: 1px solid var(--border);
+  }
+
+  .input-wrap input[type="number"] {
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 15px;
+    padding: 11px 12px;
+    width: 100%;
+    -moz-appearance: textfield;
+  }
+  .input-wrap input[type="number"]::-webkit-inner-spin-button,
+  .input-wrap input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+  /* Year slider */
+  .slider-section { }
+  .slider-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 12px;
+  }
+  .slider-header span { font-size: 13px; color: var(--muted); }
+  .slider-header strong {
+    font-family: 'DM Mono', monospace;
+    font-size: 22px;
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .slider-header strong small {
+    font-size: 13px;
+    color: var(--muted);
+    font-weight: 400;
+    margin-left: 2px;
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    background: var(--surface2);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+    position: relative;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    box-shadow: 0 0 0 4px rgba(93,232,160,0.15);
+    transition: box-shadow 0.2s;
+  }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    box-shadow: 0 0 0 7px rgba(93,232,160,0.2);
+  }
+  input[type="range"]::-moz-range-thumb {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: none;
+    cursor: pointer;
+  }
+
+  .slider-ticks {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+  }
+  .slider-ticks span {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  /* Metrics */
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+    opacity: 0;
+    animation: fadeUp 0.6s ease 0.2s forwards;
+  }
+
+  .metric {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 18px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .metric:hover { border-color: var(--border2); }
+  .metric.highlight {
+    border-color: rgba(93,232,160,0.25);
+    background: linear-gradient(135deg, var(--surface) 0%, rgba(93,232,160,0.04) 100%);
+  }
+  .metric-label {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    margin-bottom: 10px;
+    font-family: 'DM Mono', monospace;
+  }
+  .metric-value {
+    font-family: 'DM Serif Display', serif;
+    font-size: 22px;
+    color: var(--text);
+    line-height: 1;
+    transition: all 0.3s;
+  }
+  .metric-value.green { color: var(--accent); }
+  .metric-unit {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 6px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  /* Chart panel */
+  .chart-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px 28px 20px;
+    opacity: 0;
+    animation: fadeUp 0.6s ease 0.3s forwards;
+  }
+
+  .chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .chart-title {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .legend-dot {
+    width: 10px;
+    height: 3px;
+    border-radius: 2px;
+  }
+
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+    height: 280px;
+  }
+
+  /* Table */
+  .table-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 28px;
+    margin-top: 24px;
+    opacity: 0;
+    animation: fadeUp 0.6s ease 0.4s forwards;
+  }
+  .table-title {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 20px;
+  }
+  .table-scroll { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  thead th {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    text-align: right;
+    padding: 0 0 12px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 400;
+    text-transform: uppercase;
+  }
+  thead th:first-child { text-align: left; }
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+  }
+  tbody tr:hover { background: rgba(255,255,255,0.02); }
+  tbody tr:last-child { border-bottom: none; }
+  tbody td {
+    padding: 10px 0;
+    text-align: right;
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  tbody td:first-child {
+    text-align: left;
+    color: var(--text);
+    font-weight: 500;
+  }
+  tbody td.green { color: var(--accent); }
+
+  /* Footer */
+  .footer {
+    margin-top: 48px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+    opacity: 0;
+    animation: fadeUp 0.6s ease 0.5s forwards;
+    font-family: 'DM Mono', monospace;
+    letter-spacing: 0.04em;
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (max-width: 640px) {
+    .inputs-grid { grid-template-columns: 1fr; }
+    .metrics { grid-template-columns: 1fr 1fr; }
+    .panel { padding: 20px; }
+    .chart-panel, .table-panel { padding: 20px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="header">
+    <div class="header-eyebrow">財富成長工具</div>
+    <h1>複利<em>計算機</em></h1>
+    <p class="header-sub">輸入初始資金、年化報酬率與每月定期投入，即時預覽你的財富成長曲線。</p>
+  </header>
+
+  <div class="panel">
+    <div class="panel-title">投資參數設定</div>
+    <div class="inputs-grid">
+      <div class="field">
+        <label for="principal">起始資金</label>
+        <div class="input-wrap">
+          <span class="input-adorn">NT$</span>
+          <input type="number" id="principal" value="100000" min="0" step="10000" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="rate">年化報酬率</label>
+        <div class="input-wrap">
+          <input type="number" id="rate" value="8" min="0" max="100" step="0.1" style="text-align:right;" />
+          <span class="input-adorn right">%</span>
+        </div>
+      </div>
+      <div class="field">
+        <label for="monthly">每月再投入</label>
+        <div class="input-wrap">
+          <span class="input-adorn">NT$</span>
+          <input type="number" id="monthly" value="5000" min="0" step="1000" />
+        </div>
+      </div>
+    </div>
+
+    <div class="slider-section">
+      <div class="slider-header">
+        <span>投資年限</span>
+        <strong><span id="years-out">20</span><small>年</small></strong>
+      </div>
+      <input type="range" id="years" min="1" max="40" value="20" step="1" />
+      <div class="slider-ticks">
+        <span>1年</span><span>10年</span><span>20年</span><span>30年</span><span>40年</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric highlight">
+      <div class="metric-label">最終資產</div>
+      <div class="metric-value green" id="m-total">—</div>
+      <div class="metric-unit" id="m-total-unit"></div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">本金合計</div>
+      <div class="metric-value" id="m-principal">—</div>
+      <div class="metric-unit" id="m-principal-unit"></div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">複利收益</div>
+      <div class="metric-value green" id="m-gain">—</div>
+      <div class="metric-unit" id="m-gain-unit"></div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">報酬倍數</div>
+      <div class="metric-value green" id="m-mult">—</div>
+      <div class="metric-unit">相對本金</div>
+    </div>
+  </div>
+
+  <div class="chart-panel">
+    <div class="chart-header">
+      <div class="chart-title">資產成長曲線</div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#5de8a0;"></div>最終資產</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#3a3f3c;border:1px dashed #7a8a7d;"></div>本金合計</div>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="main-chart" role="img" aria-label="複利成長折線圖">複利成長曲線</canvas>
+    </div>
+  </div>
+
+  <div class="table-panel">
+    <div class="table-title">年度明細</div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>年度</th>
+            <th>本金合計</th>
+            <th>資產總值</th>
+            <th>複利收益</th>
+            <th>年成長</th>
+          </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer class="footer">
+    本工具僅供試算參考，不構成任何投資建議。實際報酬可能與預測有所不同。
+  </footer>
+</div>
+
+<script>
+function fmtFull(n) {
+  if (n >= 1e8) return { val: (n / 1e8).toFixed(2), unit: '億元' };
+  if (n >= 1e4) return { val: (n / 1e4).toFixed(1), unit: '萬元' };
+  return { val: Math.round(n).toLocaleString(), unit: '元' };
+}
+function fmtShort(n) {
+  if (n >= 1e8) return (n / 1e8).toFixed(1) + '億';
+  if (n >= 1e4) return (n / 1e4).toFixed(0) + '萬';
+  return Math.round(n).toLocaleString();
+}
+
+function calcFV(principal, monthlyRate, n, monthly) {
+  if (monthlyRate === 0) return principal + monthly * n;
+  return principal * Math.pow(1 + monthlyRate, n) + monthly * (Math.pow(1 + monthlyRate, n) - 1) / monthlyRate;
+}
+
+let chart;
+
+function update() {
+  const principal = Math.max(0, parseFloat(document.getElementById('principal').value) || 0);
+  const rate = Math.max(0, parseFloat(document.getElementById('rate').value) || 0);
+  const monthly = Math.max(0, parseFloat(document.getElementById('monthly').value) || 0);
+  const years = parseInt(document.getElementById('years').value);
+  const r = rate / 100 / 12;
+
+  document.getElementById('years-out').textContent = years;
+
+  // Build yearly data
+  const labels = [], totals = [], principals = [];
+  for (let y = 0; y <= years; y++) {
+    const n = y * 12;
+    const fv = calcFV(principal, r, n, monthly);
+    const p = principal + monthly * n;
+    labels.push(y === 0 ? '現在' : y + '年');
+    totals.push(Math.round(fv));
+    principals.push(Math.round(p));
+  }
+
+  // Metrics
+  const finalTotal = totals[totals.length - 1];
+  const finalPrincipal = principals[principals.length - 1];
+  const gain = finalTotal - finalPrincipal;
+  const mult = finalPrincipal > 0 ? (finalTotal / finalPrincipal) : 0;
+
+  function setMetric(idVal, idUnit, n) {
+    const f = fmtFull(n);
+    document.getElementById(idVal).textContent = f.val;
+    document.getElementById(idUnit).textContent = f.unit;
+  }
+  setMetric('m-total', 'm-total-unit', finalTotal);
+  setMetric('m-principal', 'm-principal-unit', finalPrincipal);
+  setMetric('m-gain', 'm-gain-unit', gain);
+  document.getElementById('m-mult').textContent = finalPrincipal > 0 ? mult.toFixed(2) + 'x' : '—';
+
+  // Chart
+  const accentColor = '#5de8a0';
+  const mutedColor = '#3a4a3e';
+  const gridColor = 'rgba(255,255,255,0.05)';
+  const textColor = '#7a8a7d';
+
+  // Slider track fill
+  const pct = ((years - 1) / 39) * 100;
+  document.getElementById('years').style.background =
+    `linear-gradient(to right, #5de8a0 0%, #5de8a0 ${pct}%, #1e2220 ${pct}%, #1e2220 100%)`;
+
+  if (chart) {
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = totals;
+    chart.data.datasets[1].data = principals;
+    chart.update('active');
+  } else {
+    chart = new Chart(document.getElementById('main-chart'), {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          {
+            label: '最終資產',
+            data: totals,
+            borderColor: accentColor,
+            backgroundColor: 'rgba(93,232,160,0.05)',
+            fill: true,
+            tension: 0.4,
+            pointRadius: 0,
+            pointHoverRadius: 5,
+            pointHoverBackgroundColor: accentColor,
+            borderWidth: 2
+          },
+          {
+            label: '本金合計',
+            data: principals,
+            borderColor: '#4a5a4e',
+            backgroundColor: 'transparent',
+            fill: false,
+            tension: 0.1,
+            pointRadius: 0,
+            pointHoverRadius: 4,
+            pointHoverBackgroundColor: '#7a8a7d',
+            borderWidth: 1.5,
+            borderDash: [6, 4]
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: '#161918',
+            borderColor: 'rgba(255,255,255,0.1)',
+            borderWidth: 1,
+            titleColor: '#7a8a7d',
+            bodyColor: '#e8ede9',
+            titleFont: { family: 'DM Mono', size: 11 },
+            bodyFont: { family: 'DM Mono', size: 13 },
+            padding: 12,
+            callbacks: {
+              title: ctx => ctx[0].label,
+              label: ctx => ' ' + ctx.dataset.label + ': NT$ ' + ctx.parsed.y.toLocaleString()
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: textColor, font: { family: 'DM Mono', size: 10 }, maxTicksLimit: 9 },
+            grid: { color: gridColor },
+            border: { color: gridColor }
+          },
+          y: {
+            ticks: {
+              color: textColor,
+              font: { family: 'DM Mono', size: 10 },
+              callback: v => fmtShort(v)
+            },
+            grid: { color: gridColor },
+            border: { color: gridColor }
+          }
+        }
+      }
+    });
+  }
+
+  // Table
+  const tbody = document.getElementById('table-body');
+  tbody.innerHTML = '';
+  const step = years <= 10 ? 1 : years <= 20 ? 2 : years <= 30 ? 3 : 5;
+  const rows = [];
+  for (let y = 1; y <= years; y++) {
+    if (y % step === 0 || y === years) rows.push(y);
+  }
+  rows.forEach(y => {
+    const n = y * 12;
+    const fv = Math.round(calcFV(principal, r, n, monthly));
+    const p = Math.round(principal + monthly * n);
+    const g = fv - p;
+    const prevFv = y > 1 ? Math.round(calcFV(principal, r, (y - step) * 12, monthly)) : (principal || 0);
+    const growth = prevFv > 0 ? ((fv - prevFv) / prevFv * 100) : 0;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>第 ${y} 年</td>
+      <td>NT$ ${p.toLocaleString()}</td>
+      <td>NT$ ${fv.toLocaleString()}</td>
+      <td class="green">NT$ ${g.toLocaleString()}</td>
+      <td class="green">+${growth.toFixed(1)}%</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+['principal', 'rate', 'monthly', 'years'].forEach(id => {
+  document.getElementById(id).addEventListener('input', update);
+});
+
+update();
+</script>
+</body>
+</html>
